@@ -1,87 +1,110 @@
 package downloadrouter.watcher;
 
 import java.io.IOException;
-import java.nio.file.*;
-import java.util.function.Consumer;
+import java.nio.file.ClosedWatchServiceException;
+import java.nio.file.Files;
+import java.nio.file.NotDirectoryException;
+import java.nio.file.Path;
+import java.nio.file.WatchEvent;
+import java.nio.file.WatchKey;
+import java.nio.file.WatchService;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 
 import static java.nio.file.StandardWatchEventKinds.ENTRY_CREATE;
+import static java.nio.file.StandardWatchEventKinds.ENTRY_DELETE;
 import static java.nio.file.StandardWatchEventKinds.OVERFLOW;
 
-public class DirectoryWatcher implements AutoCloseable {
+/**
+ * 폴더 하나를 지켜보다가 파일이 나타나거나 사라지면 알린다. 하위 폴더는 보지 않는다.
+ * Windows는 이름 변경을 "이전 이름이 사라짐"과 "새 이름이 나타남"으로 나누어 순서대로 알려 준다.
+ */
+public final class DirectoryWatcher implements AutoCloseable {
+
+    public interface Listener {
+
+        void appeared(Path path);
+
+        void disappeared(Path path);
+
+        /** 변화가 한꺼번에 몰려 일부를 놓쳤다. 폴더를 직접 다시 확인해야 한다. */
+        default void missedSome() {
+        }
+
+        /** 폴더가 지워지거나 드라이브가 빠져 더는 지켜볼 수 없다. */
+        default void lost() {
+        }
+    }
 
     private final Path directory;
+    private final Listener listener;
+    private final FileTime createdAt;
     private final WatchService watchService;
-    private final Consumer<Path> onCreated;
-    private volatile boolean running;
 
-    public DirectoryWatcher(Path directory, Consumer<Path> onCreated) throws IOException {
-        this.directory = directory;
-        this.onCreated = onCreated;
-        this.watchService = FileSystems.getDefault().newWatchService();
-
-        validateDirectory();
-        directory.register(watchService, ENTRY_CREATE);
-    }
-
-    public void start() {
-        running = true;
-
-        while (running) {
-            WatchKey key;
-
-            try {
-                key = watchService.take();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                break;
-            } catch (ClosedWatchServiceException e) {
-                break;
-            }
-
-            for (WatchEvent<?> event : key.pollEvents()) {
-                WatchEvent.Kind<?> kind = event.kind();
-
-                if (kind == OVERFLOW) {
-                    System.out.println("[Watcher] 이벤트가 유실되었습니다.");
-                    continue;
-                }
-
-                if (kind == ENTRY_CREATE) {
-                    Path createdPath = resolveCreatedPath(event);
-                    onCreated.accept(createdPath);
-                }
-            }
-
-            boolean valid = key.reset();
-
-            if (!valid) {
-                System.out.println("[Watcher] 디렉터리 감시를 계속할 수 없습니다: " + directory);
-                break;
-            }
-        }
-
-        running = false;
-    }
-
-    private Path resolveCreatedPath(WatchEvent<?> event) {
-        @SuppressWarnings("unchecked")
-        WatchEvent<Path> pathEvent = (WatchEvent<Path>) event;
-        return directory.resolve(pathEvent.context());
-    }
-
-    private void validateDirectory() {
-        if (!Files.exists(directory)) {
-            throw new IllegalArgumentException("감시할 디렉터리가 존재하지 않습니다: " + directory);
-        }
-
+    public DirectoryWatcher(Path directory, Listener listener) throws IOException {
         if (!Files.isDirectory(directory)) {
-            throw new IllegalArgumentException("감시 대상이 디렉터리가 아닙니다: " + directory);
+            throw new NotDirectoryException(directory.toString());
+        }
+        this.directory = directory;
+        this.listener = listener;
+        this.createdAt = creationTime(directory);
+        this.watchService = directory.getFileSystem().newWatchService();
+        directory.register(watchService, ENTRY_CREATE, ENTRY_DELETE);
+    }
+
+    /** 별도 스레드에서 지켜보기 시작한다. */
+    public void start() {
+        Thread.ofPlatform().name("directory-watcher").daemon().start(this::watch);
+    }
+
+    /**
+     * 처음 등록한 폴더가 아직 그 경로에 있으면 true.
+     * 폴더의 이름이 바뀌면 Windows는 바뀐 폴더의 변화를 계속 알려 줄 뿐, 옮겨졌다고 알려 주지는 않는다.
+     */
+    public boolean isInPlace() {
+        try {
+            return creationTime(directory).equals(createdAt);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private static FileTime creationTime(Path directory) throws IOException {
+        return Files.readAttributes(directory, BasicFileAttributes.class).creationTime();
+    }
+
+    private void watch() {
+        try {
+            while (true) {
+                WatchKey key = watchService.take();
+                key.pollEvents().forEach(this::deliver);
+
+                if (!key.reset()) {
+                    listener.lost();
+                    return;
+                }
+            }
+        } catch (InterruptedException | ClosedWatchServiceException e) {
+            // 프로그램이 끝나거나 다른 폴더로 바꿀 때 정상적으로 도착하는 곳이다.
+        }
+    }
+
+    private void deliver(WatchEvent<?> event) {
+        if (event.kind() == OVERFLOW) {
+            listener.missedSome();
+            return;
+        }
+
+        Path path = directory.resolve((Path) event.context());
+        if (event.kind() == ENTRY_CREATE) {
+            listener.appeared(path);
+        } else {
+            listener.disappeared(path);
         }
     }
 
     @Override
     public void close() throws IOException {
-        running = false;
         watchService.close();
     }
 }
