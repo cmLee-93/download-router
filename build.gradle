@@ -21,6 +21,7 @@ application {
 }
 
 dependencies {
+    implementation 'com.formdev:flatlaf:3.8'
     implementation 'com.google.code.gson:gson:2.15.0'
 
     testImplementation platform('org.junit:junit-bom:5.10.2')
@@ -39,4 +40,9 @@ tasks.withType(JavaExec).configureEach {
 test {
     useJUnitPlatform()
     testLogging { events "passed", "skipped", "failed" }
+}
+
+// 개발하면서 실행할 때는 설치해서 쓰는 프로그램의 설정과 기록을 건드리지 않는다.
+tasks.named('run') {
+    systemProperty 'downloadrouter.home', layout.buildDirectory.dir('home').get().asFile.path
 }
