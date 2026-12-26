@@ -1,7 +1,6 @@
 plugins {
     id 'java'
     id 'application'
-    id 'org.openjfx.javafxplugin' version '0.1.0'
 }
 
 group = 'io.github.cmlee93'
@@ -17,11 +16,6 @@ java {
     }
 }
 
-javafx {
-    version = '21'
-    modules = ['javafx.controls']
-}
-
 application {
     mainClass = 'downloadrouter.DownloadRouterApplication'
 }
@@ -30,6 +24,10 @@ dependencies {
     testImplementation platform('org.junit:junit-bom:5.10.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
 }
 
 tasks.withType(JavaExec).configureEach {
