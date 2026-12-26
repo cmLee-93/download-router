@@ -33,6 +33,3 @@ replay_pid*
 # Gradle
 .gradle/
 build/
-
-# config/properties
-config/download-router.properties

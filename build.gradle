@@ -1,11 +1,10 @@
 plugins {
     id 'java'
     id 'application'
-    id 'org.openjfx.javafxplugin' version '0.1.0'
 }
 
 group = 'io.github.cmlee93'
-version = '0.1.0-SNAPSHOT'
+version = '1.0.0'
 
 repositories {
     mavenCentral()
@@ -17,19 +16,21 @@ java {
     }
 }
 
-javafx {
-    version = '21'
-    modules = ['javafx.controls']
-}
-
 application {
     mainClass = 'downloadrouter.DownloadRouterApplication'
 }
 
 dependencies {
+    implementation 'com.formdev:flatlaf:3.8'
+    implementation 'com.google.code.gson:gson:2.15.0'
+
     testImplementation platform('org.junit:junit-bom:5.10.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
 }
 
 tasks.withType(JavaExec).configureEach {
@@ -39,4 +40,65 @@ tasks.withType(JavaExec).configureEach {
 test {
     useJUnitPlatform()
     testLogging { events "passed", "skipped", "failed" }
+}
+
+// 개발하면서 실행할 때는 설치해서 쓰는 프로그램의 설정과 기록을 건드리지 않는다.
+tasks.named('run') {
+    systemProperty 'downloadrouter.home', layout.buildDirectory.dir('home').get().asFile.path
+}
+
+// 아래는 Java를 설치하지 않은 PC에서도 실행되는 Windows 프로그램으로 묶는 과정이다.
+
+def appName = 'Download Router'
+def packageDirectory = layout.buildDirectory.dir('package')
+def jpackage = javaToolchains.launcherFor(java.toolchain).map { it.metadata.installationPath.file('bin/jpackage.exe').asFile.path }
+
+tasks.register('collectLibraries', Sync) {
+    from tasks.named('jar'), configurations.runtimeClasspath
+    // 실행할 때마다 임시 폴더에 풀지 않도록 FlatLaf의 Windows용 파일을 미리 꺼내 둔다.
+    from({ configurations.runtimeClasspath.filter { it.name.startsWith('flatlaf') }.collect { zipTree(it) } }) {
+        include '**/flatlaf-windows-x86_64.dll'
+        eachFile { path = name }
+        includeEmptyDirs = false
+    }
+    into layout.buildDirectory.dir('libraries')
+}
+
+tasks.register('packageApp', Exec) {
+    group = 'distribution'
+    description = 'Java 런타임을 포함한 Windows 프로그램 폴더를 만든다.'
+    dependsOn 'collectLibraries'
+    inputs.dir layout.buildDirectory.dir('libraries')
+    inputs.dir 'packaging'
+    outputs.dir packageDirectory
+
+    doFirst { delete packageDirectory }
+    executable jpackage.get()
+    args '--type', 'app-image',
+            '--name', appName,
+            '--app-version', version,
+            '--vendor', 'cmLee-93',
+            '--icon', file('packaging/download-router.ico').path,
+            '--input', layout.buildDirectory.dir('libraries').get().asFile.path,
+            '--main-jar', "${project.name}-${version}.jar",
+            '--main-class', application.mainClass.get(),
+            '--dest', packageDirectory.get().asFile.path,
+            '--add-modules', 'java.base,java.desktop,java.logging,jdk.unsupported',
+            '--jlink-options', '--strip-debug --no-man-pages --no-header-files --generate-cds-archive'
+
+    // 계속 켜 두는 프로그램이므로 속도보다 메모리를 적게 쓰는 쪽으로 맞춘다.
+    // Direct3D를 켜 두면 그래픽 드라이버를 불러오느라 40MB가량을 더 쓴다.
+    ['-Dsun.java2d.d3d=false', '-XX:+UseSerialGC', '-XX:TieredStopAtLevel=1', '-Xms16m', '-Xmx256m', '-Xss512k',
+     '-XX:MinHeapFreeRatio=10', '-XX:MaxHeapFreeRatio=20',
+     '-Dflatlaf.nativeLibraryPath=$APPDIR'].each { args '--java-options', it }
+}
+
+tasks.register('installApp', Exec) {
+    group = 'distribution'
+    description = '현재 사용자에게 설치하고 실행한다. 이미 설치되어 있으면 새 버전으로 바꾼다.'
+    dependsOn 'packageApp'
+    commandLine 'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
+            '-File', file('packaging/install.ps1').path,
+            '-Package', packageDirectory.get().dir(appName).asFile.path,
+            '-Version', version
 }
