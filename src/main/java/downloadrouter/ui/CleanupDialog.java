@@ -24,13 +24,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** 프로그램을 쓰기 전부터 쌓여 있던 파일을, 어디로 갈지 미리 보고 고른 것만 정리하는 창. */
+/** 프로그램을 쓰기 전부터 쌓여 있던 파일을, 어디로 갈지 미리 보고 고른 것만 폴더로 옮기는 창. */
 final class CleanupDialog extends JDialog {
 
     private final AppContext context;
+    /** "정리"는 지우는 것으로 읽힐 수 있어, 실제로 파일을 다루는 버튼에는 하는 일을 그대로 적는다. */
+    private static final String START = "폴더로 옮기기";
+
     private final Map<JCheckBox, CleanupPlan.Group> choices = new LinkedHashMap<>();
     private final JPanel body = new JPanel(new BorderLayout());
-    private final JButton start = new JButton("정리하기");
+    private final JButton start = new JButton(START);
 
     private CleanupDialog(Window owner, AppContext context) {
         super(owner, "쌓여 있던 파일 정리", ModalityType.APPLICATION_MODAL);
@@ -45,11 +48,11 @@ final class CleanupDialog extends JDialog {
         JPanel content = Parts.padded(new JPanel(new BorderLayout(0, 16)), 22, 24, 18, 18);
         content.add(
                 Parts.column(
-                        new JLabel("이미 있던 파일을 지금 규칙대로 나눕니다. 정리하기를 누르기 전에는 아무것도 옮기지 않습니다."),
+                        new JLabel("이미 있던 파일을 규칙에 맞는 폴더로 옮깁니다. 아래 버튼을 누르기 전에는 아무것도 바꾸지 않습니다."),
                         Parts.gap(4),
-                        Parts.secondary("내용까지 똑같은 파일은 하나만 남깁니다. 토렌트 파일을 열지는 않습니다."),
+                        Parts.secondary("내용까지 똑같은 파일은 하나만 옮기고 나머지는 휴지통으로 보냅니다. 토렌트 파일을 열지는 않습니다."),
                         Parts.gap(2),
-                        Parts.secondary("정리한 뒤에도 최근 정리에서 한 번에 되돌릴 수 있습니다.")
+                        Parts.secondary("옮긴 뒤에도 최근 정리에서 한 번에 되돌릴 수 있습니다.")
                 ),
                 BorderLayout.NORTH
         );
@@ -100,7 +103,7 @@ final class CleanupDialog extends JDialog {
             addWide(table, row++, new JLabel(" "));
         }
         if (choices.isEmpty()) {
-            addWide(table, row++, new JLabel("정리할 파일이 없습니다."));
+            addWide(table, row++, new JLabel("옮길 파일이 없습니다."));
         }
         if (plan.untouched() > 0) {
             addWide(table, row, Parts.secondary("맞는 규칙이 없는 파일 " + Texts.count(plan.untouched()) + "는 그대로 둡니다."));
@@ -146,7 +149,7 @@ final class CleanupDialog extends JDialog {
     private void showSelection() {
         int files = selected().stream().mapToInt(group -> group.files().size()).sum();
         start.setEnabled(files > 0);
-        start.setText(files > 0 ? Texts.count(files) + " 정리하기" : "정리하기");
+        start.setText(files > 0 ? Texts.count(files) + " " + START : START);
     }
 
     private void cleanUp() {
@@ -155,16 +158,20 @@ final class CleanupDialog extends JDialog {
         dispose();
         ProgressDialog.run(
                 owner,
-                "쌓여 있던 파일을 정리하는 중입니다",
+                "쌓여 있던 파일을 폴더로 옮기는 중입니다",
                 progress -> context.engine().cleanUp(groups, progress),
                 result -> Dialogs.inform(owner, describe(result))
         );
     }
 
     private static String describe(CleanupResult result) {
-        String done = Texts.count(result.done()) + "를 정리했습니다. 최근 정리에서 한 번에 되돌릴 수 있습니다.";
-        return result.failed() == 0
-                ? done
-                : done + "\n" + Texts.count(result.failed()) + "는 사용 중이거나 이름이 너무 길어 그대로 두었습니다.";
+        StringBuilder text = new StringBuilder(Texts.count(result.done())).append("를 폴더로 옮겼습니다.");
+        if (result.duplicates() > 0) {
+            text.append("\n똑같은 파일 ").append(Texts.count(result.duplicates())).append("는 휴지통으로 보냈습니다.");
+        }
+        if (result.failed() > 0) {
+            text.append("\n").append(Texts.count(result.failed())).append("는 사용 중이거나 이름이 너무 길어 그대로 두었습니다.");
+        }
+        return text.append("\n최근 정리에서 한 번에 되돌릴 수 있습니다.").toString();
     }
 }

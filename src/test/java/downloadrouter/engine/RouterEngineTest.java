@@ -416,21 +416,21 @@ class RouterEngineTest {
         List<CleanupPlan.Group> downloaded = plan.groups().stream().filter(CleanupPlan.Group::downloaded).toList();
         CleanupResult result = engine.cleanUp(downloaded, NO_PROGRESS).get(5, TimeUnit.SECONDS);
 
-        assertEquals(new CleanupResult(2, 0), result);
+        assertEquals(new CleanupResult(2, 0, 0), result);
         assertTrue(Files.exists(downloads.resolve("압축파일").resolve("옛날 자료.zip")));
         assertFalse(Files.exists(downloads.resolve("옛날 자료.zip")));
         assertTrue(Files.exists(downloads.resolve("tool.exe")));
         assertTrue(fileActions.opened().isEmpty());
 
         String batch = engine.history().getFirst().batch();
-        assertEquals(new CleanupResult(2, 0), engine.undoCleanup(batch, NO_PROGRESS).get(5, TimeUnit.SECONDS));
+        assertEquals(new CleanupResult(2, 0, 0), engine.undoCleanup(batch, NO_PROGRESS).get(5, TimeUnit.SECONDS));
         pause(QUIET);
         assertEquals("자료", Files.readString(downloads.resolve("옛날 자료.zip")));
         assertFalse(Files.exists(downloads.resolve("압축파일").resolve("옛날 자료.zip")));
     }
 
     @Test
-    @DisplayName("쌓여 있던 파일에 중복이 있으면 하나만 남기고, 되돌리면 중복까지 모두 돌아온다")
+    @DisplayName("쌓여 있던 파일에 중복이 있으면 하나만 옮기고 나머지는 휴지통으로 보내며, 되돌리면 모두 돌아온다")
     void shouldRestoreDuplicatesOnUndo() throws Exception {
         List<String> names = List.of("자료.zip", "자료 (1).zip", "자료 (2).zip");
         for (String name : names) {
@@ -440,11 +440,12 @@ class RouterEngineTest {
         clock.skip(Duration.ofDays(30));
 
         CleanupPlan plan = engine.planCleanup().get(5, TimeUnit.SECONDS);
-        assertEquals(new CleanupResult(3, 0), engine.cleanUp(plan.groups(), NO_PROGRESS).get(5, TimeUnit.SECONDS));
+        assertEquals(new CleanupResult(1, 2, 0), engine.cleanUp(plan.groups(), NO_PROGRESS).get(5, TimeUnit.SECONDS));
         assertEquals(List.of("자료.zip"), filesIn(downloads.resolve("압축파일")));
+        assertEquals(List.of("똑같은 내용", "똑같은 내용"), fileActions.trashedContents());
 
         String batch = engine.history().getFirst().batch();
-        assertEquals(new CleanupResult(3, 0), engine.undoCleanup(batch, NO_PROGRESS).get(5, TimeUnit.SECONDS));
+        assertEquals(new CleanupResult(3, 0, 0), engine.undoCleanup(batch, NO_PROGRESS).get(5, TimeUnit.SECONDS));
         assertEquals(names.stream().sorted().toList(), filesIn(downloads));
         assertEquals(List.of(), filesIn(downloads.resolve("압축파일")));
     }

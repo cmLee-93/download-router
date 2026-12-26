@@ -15,6 +15,7 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.time.Clock;
 import java.time.Instant;
@@ -212,17 +213,65 @@ class OriginalKeeperTest {
     }
 
     @Test
+    @DisplayName("똑같은 파일이 이미 있으면 새로 받은 쪽은 지우지 않고 휴지통으로 보낸다")
+    void shouldTrashDuplicate() throws Exception {
+        RouteRecord duplicate = downloadAgain();
+
+        RouteRecord settled = keeper.settle(duplicate);
+
+        assertEquals(RouteState.COMPLETED, settled.state());
+        assertFalse(Files.exists(duplicate.sourcePath()));
+        assertEquals(List.of("똑같은 내용"), fileActions.trashedContents());
+        assertEquals("똑같은 내용", Files.readString(duplicate.destinationPath()));
+    }
+
+    @Test
+    @DisplayName("휴지통으로 보낼 수 없으면 똑같은 파일이라도 그대로 둔다")
+    void shouldKeepDuplicateWithoutTrash() throws Exception {
+        RouteRecord duplicate = downloadAgain();
+        Path notDirectory = Files.createFile(tempDirectory.resolve("휴지통이 될 수 없는 파일"));
+        OriginalKeeper keeperWithoutTrash = new OriginalKeeper(
+                transfer, new RecordingFileActions(notDirectory), new FsutilLinkFinder(), Clock.systemUTC()
+        );
+
+        RouteRecord settled = keeperWithoutTrash.settle(duplicate);
+
+        assertEquals(RouteState.ORIGINAL_LEFT, settled.state());
+        assertEquals("똑같은 내용", Files.readString(duplicate.sourcePath()));
+        assertEquals("똑같은 내용", Files.readString(duplicate.destinationPath()));
+    }
+
+    @Test
+    @DisplayName("다른 드라이브로 옮긴 파일은 확인한 사본이 있으므로 휴지통을 거치지 않고 지운다")
+    void shouldDeleteOriginalOfVerifiedCopy() throws Exception {
+        Path source = Files.writeString(tempDirectory.resolve("큰 파일.zip"), "내용");
+        Path copy = Files.copy(source, tempDirectory.resolve("다른 드라이브의 사본.zip"), StandardCopyOption.COPY_ATTRIBUTES);
+        TransferResult result = new TransferResult(copy, TransferMethod.COPY);
+
+        RouteRecord settled = keeper.settle(RouteRecord.routed(source, result, "압축 파일", "", null, Instant.now()));
+
+        assertEquals(RouteState.COMPLETED, settled.state());
+        assertFalse(Files.exists(source));
+        assertEquals(List.of(), fileActions.trashedContents());
+    }
+
+    @Test
     @DisplayName("같은 내용이 이미 있던 경우, 되돌려도 먼저 있던 파일은 지우지 않는다")
     void shouldKeepPreexistingFileOnUndo() throws Exception {
-        Path again = Files.writeString(tempDirectory.resolve("또 받음.xlsx"), "똑같은 내용");
-        Path existing = Files.writeString(routed.resolveSibling("또 받음.xlsx"), "똑같은 내용");
-        TransferResult result = transfer.transfer(again, routed.getParent());
-        RouteRecord duplicate = RouteRecord.routed(again, result, "문서", "", null, Instant.now());
-        assertEquals(TransferMethod.ALREADY_THERE, result.method());
+        RouteRecord duplicate = downloadAgain();
 
         RouteRecord undone = keeper.undo(keeper.settle(duplicate));
 
-        assertEquals("똑같은 내용", Files.readString(existing));
+        assertEquals("똑같은 내용", Files.readString(duplicate.destinationPath()));
         assertEquals("똑같은 내용", Files.readString(undone.sourcePath()));
+    }
+
+    /** 정리된 폴더에 이미 있는 것과 똑같은 파일을 한 번 더 받는다. */
+    private RouteRecord downloadAgain() throws IOException {
+        Path again = Files.writeString(tempDirectory.resolve("또 받음.xlsx"), "똑같은 내용");
+        Files.writeString(routed.resolveSibling("또 받음.xlsx"), "똑같은 내용");
+        TransferResult result = transfer.transfer(again, routed.getParent());
+        assertEquals(TransferMethod.ALREADY_THERE, result.method());
+        return RouteRecord.routed(again, result, "문서", "", null, Instant.now());
     }
 }

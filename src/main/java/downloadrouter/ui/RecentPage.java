@@ -141,7 +141,7 @@ final class RecentPage extends JPanel {
     }
 
     private void undoCleanup(HistoryRow.CleanupRow cleanup) {
-        String message = "한꺼번에 정리한 파일 " + Texts.count(cleanup.restorable()) + "를 원래 자리로 되돌릴까요?";
+        String message = "한꺼번에 옮긴 파일 " + Texts.count(cleanup.restorable()) + "를 원래 자리로 되돌릴까요?";
         if (!Dialogs.confirm(this, message, "되돌리기")) {
             return;
         }
@@ -172,7 +172,7 @@ final class RecentPage extends JPanel {
                 "브라우저로 파일을 받으면 종류에 맞는 폴더로 보내고 여기에 보여 줍니다.",
                 "이미 있던 파일은 건드리지 않았습니다."
         );
-        JButton cleanup = Parts.button("쌓여 있던 파일도 정리하기…", () -> CleanupDialog.open(this, context));
+        JButton cleanup = Parts.button("쌓여 있던 파일도 폴더로 옮기기…", () -> CleanupDialog.open(this, context));
         cleanup.setAlignmentX(Component.CENTER_ALIGNMENT);
         guide.add(Box.createVerticalStrut(18), guide.getComponentCount() - 1);
         guide.add(cleanup, guide.getComponentCount() - 1);

@@ -51,7 +51,7 @@ final class SettingsPage extends JPanel {
         addCard(Parts.card(
                 "쌓여 있던 파일 정리",
                 Parts.button("살펴보기…", () -> CleanupDialog.open(this, context)),
-                "이 프로그램을 쓰기 전부터 있던 파일을 미리 보고 정리합니다."
+                "이 프로그램을 쓰기 전부터 있던 파일을 미리 보고 폴더로 옮깁니다."
         ));
         addCard(Parts.card(
                 "Download Router " + version(),

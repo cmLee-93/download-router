@@ -9,6 +9,7 @@ import downloadrouter.processing.DownloadOrigin;
 import downloadrouter.processing.FileNames;
 import downloadrouter.transfer.FileTransfer;
 import downloadrouter.transfer.OriginalKeeper;
+import downloadrouter.transfer.TransferMethod;
 import downloadrouter.transfer.TransferResult;
 
 import java.io.IOException;
@@ -106,24 +107,31 @@ final class ExistingFiles {
         String batch = UUID.randomUUID().toString();
         int total = groups.stream().mapToInt(group -> group.files().size()).sum();
         int done = 0;
+        int duplicates = 0;
         int failed = 0;
 
         for (CleanupPlan.Group group : groups) {
             for (Path file : group.files()) {
                 if (shouldStop(progress)) {
-                    return new CleanupResult(done, failed);
+                    return new CleanupResult(done, duplicates, failed);
                 }
                 try {
-                    organize(directory, settings, group.rule(), file, batch);
-                    done++;
+                    RouteRecord record = organize(directory, settings, group.rule(), file, batch);
+                    if (record.state() == RouteState.ORIGINAL_LEFT) {
+                        failed++;
+                    } else if (record.state() == RouteState.COMPLETED && record.method() == TransferMethod.ALREADY_THERE) {
+                        duplicates++;
+                    } else {
+                        done++;
+                    }
                 } catch (IOException e) {
                     LOG.log(Level.WARNING, "정리하지 못한 파일: " + file, e);
                     failed++;
                 }
-                progress.advanced(done + failed, total);
+                progress.advanced(done + duplicates + failed, total);
             }
         }
-        return new CleanupResult(done, failed);
+        return new CleanupResult(done, duplicates, failed);
     }
 
     /** 같은 파일이 여러 개였다면 정리된 파일 하나에서 모두 되살려야 하므로, 그 파일을 만든 기록을 마지막에 되돌리도록 거꾸로 간다. */
@@ -147,7 +155,7 @@ final class ExistingFiles {
             }
             progress.advanced(done + failed, records.size());
         }
-        return new CleanupResult(done, failed);
+        return new CleanupResult(done, 0, failed);
     }
 
     /** 사용자가 멈췄거나 프로그램이 끝나는 중이면 true. 어느 쪽이든 하던 파일까지는 마치고 멈춘다. */
@@ -155,7 +163,9 @@ final class ExistingFiles {
         return progress.isCancelled() || Thread.currentThread().isInterrupted();
     }
 
-    private void organize(Path directory, Settings settings, RoutingRule rule, Path file, String batch) throws IOException {
+    private RouteRecord organize(
+            Path directory, Settings settings, RoutingRule rule, Path file, String batch
+    ) throws IOException {
         Instant now = clock.instant();
         Instant createdAt = Files.readAttributes(file, DosFileAttributes.class).creationTime().toInstant();
         String site = DownloadOrigin.read(file).site();
@@ -164,16 +174,16 @@ final class ExistingFiles {
         RouteRecord record = RouteRecord.routed(file, result, rule.name(), site, batch, now);
 
         // 방금 받은 파일은 브라우저 목록에서 아직 쓸 수 있으므로 평소처럼 원래 위치에도 남겨 둔다.
-        if (createdAt.plus(settings.keepOriginalFor()).isAfter(now)) {
-            history.save(record);
-            return;
+        if (!createdAt.plus(settings.keepOriginalFor()).isAfter(now)) {
+            try {
+                record = originalKeeper.settle(record);
+            } catch (IOException e) {
+                // 파일이 사용 중이라 원래 파일을 아직 못 지웠다. 남겨 둔 파일과 똑같이 나중에 마무리한다.
+                LOG.log(Level.FINE, "나중에 마무리합니다: " + file, e);
+            }
         }
-        try {
-            history.save(originalKeeper.settle(record));
-        } catch (IOException e) {
-            // 파일이 사용 중이라 원래 파일을 아직 못 지웠다. 남겨 둔 파일과 똑같이 나중에 마무리한다.
-            history.save(record);
-        }
+        history.save(record);
+        return record;
     }
 
     private static DosFileAttributes readAttributes(Path file) {

@@ -152,6 +152,9 @@ public final class OriginalKeeper {
         boolean verifiedCopy = record.method() == TransferMethod.COPY
                 && record.describes(original) && record.describes(routed);
         if (verifiedCopy || FileTransfer.hasSameContent(original, routed)) {
+            if (record.method() != TransferMethod.COPY) {
+                return trashDuplicate(record);
+            }
             Files.delete(original);
             return record.completed(record.note());
         }
@@ -163,6 +166,13 @@ public final class OriginalKeeper {
         return fileActions.moveToTrash(original)
                 ? record.completed("정리된 파일을 고쳐서 이전 내용은 휴지통으로 보냄")
                 : record.originalLeft("정리된 파일과 내용이 달라 원래 파일도 남겨 둠");
+    }
+
+    /** 직접 만든 사본이 아니라 따로 있던 똑같은 파일이다. 말없이 지우지 않고 휴지통으로 보낸다. */
+    private RouteRecord trashDuplicate(RouteRecord record) {
+        return fileActions.moveToTrash(record.sourcePath())
+                ? record.completed("똑같은 파일이 이미 있어 휴지통으로 보냄")
+                : record.originalLeft("똑같은 파일이 이미 있지만 휴지통으로 보낼 수 없어 남겨 둠");
     }
 
     private Optional<Path> findOtherName(Path existing, Path vanished) throws IOException {
