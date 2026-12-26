@@ -28,7 +28,7 @@ public record Settings(
         List<RoutingRule> rules
 ) {
 
-    private static final int ONE_DAY = 24 * 60;
+    private static final int THREE_DAYS = 3 * 24 * 60;
 
     public Settings {
         watchDirectory = watchDirectory == null ? "" : watchDirectory.strip();
@@ -37,7 +37,7 @@ public record Settings(
     }
 
     public static Settings defaults() {
-        return new Settings("", ONE_DAY, true, true, false, DefaultRules.create());
+        return new Settings("", THREE_DAYS, true, true, false, DefaultRules.create());
     }
 
     public Path watchPath() {

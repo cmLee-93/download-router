@@ -45,6 +45,8 @@ class RouterEngineTest {
     );
     /** 아무 일도 일어나지 않는지 볼 때 기다리는 시간. 다운로드 한 건은 보통 0.1초 안에 정리된다. */
     private static final Duration QUIET = Duration.ofMillis(700);
+    /** 원래 위치에 남겨 두는 시간이 확실히 지난 뒤. */
+    private static final Duration KEEP_TIME_OVER = Settings.defaults().keepOriginalFor().plusHours(1);
     private static final String URL = "https://example.com/files/";
 
     @TempDir
@@ -72,7 +74,7 @@ class RouterEngineTest {
     }
 
     @Test
-    @DisplayName("받은 파일을 정리하고, 하루 동안은 원래 위치에서도 열 수 있게 둔다")
+    @DisplayName("받은 파일을 정리하고, 3일 동안은 원래 위치에서도 열 수 있게 둔다")
     void shouldRouteAndKeepOriginal() throws Exception {
         start();
         Path original = TestFiles.downloadWithBrowser(downloads, "설명서.pdf", "내용", URL + "manual.pdf");
@@ -80,7 +82,7 @@ class RouterEngineTest {
         Path routed = downloads.resolve("pdf").resolve("설명서.pdf");
         await(() -> Files.exists(routed) && Files.isSameFile(original, routed));
 
-        clock.skip(Duration.ofHours(23));
+        clock.skip(Duration.ofDays(3).minusHours(1));
         pause(Duration.ofMillis(200));
         assertTrue(Files.exists(original));
 
@@ -202,7 +204,7 @@ class RouterEngineTest {
         Path original = TestFiles.downloadWithBrowser(downloads, "설명서.pdf", "내용", URL + "manual.pdf");
         await(() -> engine.history().size() == 1);
         stop();
-        clock.skip(Duration.ofHours(25));
+        clock.skip(KEEP_TIME_OVER);
 
         start();
 
@@ -221,7 +223,7 @@ class RouterEngineTest {
         TestFiles.saveLikeOffice(original, "고친 내용");
         await(() -> Files.exists(routed) && Files.readString(routed).equals("고친 내용"));
 
-        clock.skip(Duration.ofHours(25));
+        clock.skip(KEEP_TIME_OVER);
         await(() -> Files.notExists(original));
         assertEquals("고친 내용", Files.readString(routed));
         assertEquals(List.of("처음"), fileActions.trashedContents());
@@ -254,7 +256,7 @@ class RouterEngineTest {
         Path original = TestFiles.downloadWithBrowser(downloads, "설명서.pdf", "내용", URL + "manual.pdf");
         Path routed = downloads.resolve("pdf").resolve("설명서.pdf");
         await(() -> engine.history().size() == 1);
-        clock.skip(Duration.ofHours(25));
+        clock.skip(KEEP_TIME_OVER);
         await(() -> Files.notExists(original));
 
         engine.undo(onlyRecord().id()).get(5, TimeUnit.SECONDS);
@@ -276,7 +278,7 @@ class RouterEngineTest {
         Path original = TestFiles.downloadWithBrowser(downloads, "설명서.pdf", "내용", URL + "manual.pdf");
         Path routed = downloads.resolve("pdf").resolve("설명서.pdf");
         await(() -> engine.history().size() == 1);
-        clock.skip(Duration.ofHours(25));
+        clock.skip(KEEP_TIME_OVER);
         await(() -> onlyRecord().state() == RouteState.COMPLETED);
 
         Files.move(routed, original);
@@ -311,7 +313,7 @@ class RouterEngineTest {
         await(() -> engine.history().size() == 1);
 
         try (FileChannel ignored = FileChannel.open(original, StandardOpenOption.READ, NOSHARE_DELETE)) {
-            clock.skip(Duration.ofHours(25));
+            clock.skip(KEEP_TIME_OVER);
             pause(QUIET);
             assertTrue(Files.exists(original));
         }
@@ -461,7 +463,7 @@ class RouterEngineTest {
         engine.cleanUp(plan.groups(), NO_PROGRESS).get(5, TimeUnit.SECONDS);
         assertEquals(RouteState.KEEPING_ORIGINAL, engine.history().getFirst().state());
 
-        clock.skip(Duration.ofHours(25));
+        clock.skip(KEEP_TIME_OVER);
         engine.applySettings(settings.withKeepOriginalMinutes(1));
         engine.undoCleanup(engine.history().getFirst().batch(), NO_PROGRESS).get(10, TimeUnit.SECONDS);
         pause(QUIET);
