@@ -363,7 +363,7 @@ final class HistoryList extends JList<HistoryRow> {
                 case KEEPING_ORIGINAL, COMPLETED -> detail.setText(place + site);
                 case LEFT_ALONE -> detail.setText("그대로 둠  ·  " + record.leaveReason().description() + site);
                 case UNDONE -> detail.setText("되돌림  ·  " + place + site);
-                case ORIGINAL_LEFT -> detail.setText("정리된 파일이 없어져 원래 파일을 남겨 둠" + site);
+                case ORIGINAL_LEFT -> detail.setText(record.note() + site);
                 case FAILED -> {
                     detail.setText("정리하지 못함  ·  " + record.note());
                     detail.setForeground(Theme.bad());

@@ -5,7 +5,7 @@ public enum RouteState {
     KEEPING_ORIGINAL,
     /** 정리가 끝났다. */
     COMPLETED,
-    /** 정리된 파일이 없어져서 원래 파일을 지우지 않고 남겼다. */
+    /** 정리된 파일이 없어졌거나 내용이 달라서 원래 파일을 지우지 않고 남겼다. */
     ORIGINAL_LEFT,
     /** 규칙이 없는 등의 이유로 건드리지 않았다. */
     LEFT_ALONE,

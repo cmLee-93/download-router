@@ -148,10 +148,8 @@ public final class OriginalKeeper {
         Path original = record.sourcePath();
         Path routed = record.destinationPath();
 
-        // 복사할 때 내용을 확인했고 그 뒤로 둘 다 바뀌지 않았으면 큰 파일을 다시 읽지 않아도 된다.
-        boolean verifiedCopy = record.method() == TransferMethod.COPY
-                && record.describes(original) && record.describes(routed);
-        if (verifiedCopy || FileTransfer.hasSameContent(original, routed)) {
+        // 수정 시각을 그대로 두고 저장하는 프로그램도 있다. 큰 파일이라도 지우기 전에는 내용을 직접 비교한다.
+        if (FileTransfer.hasSameContent(original, routed)) {
             if (record.method() != TransferMethod.COPY) {
                 return trashDuplicate(record);
             }
@@ -160,6 +158,10 @@ public final class OriginalKeeper {
         }
         if (!record.describes(original)) {
             return syncEdited(record);
+        }
+        if (record.describes(routed)) {
+            // 내용은 다른데 크기와 수정 시각은 둘 다 그대로라, 어느 쪽을 고쳤는지 알 수 없다.
+            return record.originalLeft("정리된 파일과 내용이 달라 원래 파일도 남겨 둠");
         }
 
         // 정리된 쪽을 고친 경우다. 원래 위치에는 고치기 전 내용이 남아 있다.

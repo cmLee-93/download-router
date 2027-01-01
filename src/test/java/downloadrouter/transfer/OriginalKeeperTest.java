@@ -17,6 +17,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.FileTime;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -256,6 +257,34 @@ class OriginalKeeperTest {
     }
 
     @Test
+    @DisplayName("다른 드라이브로 복사한 뒤 원래 파일의 내용만 바뀌고 크기와 수정 시각이 그대로여도 둘 다 남긴다")
+    void shouldKeepBothWhenOriginalChangedWithSameSizeAndTime() throws Exception {
+        RouteRecord copied = copyToOtherDrive("ABCD");
+        editKeepingTime(copied.sourcePath(), "WXYZ");
+
+        RouteRecord settled = keeper.settle(copied);
+
+        assertEquals(RouteState.ORIGINAL_LEFT, settled.state());
+        assertEquals("WXYZ", Files.readString(copied.sourcePath()));
+        assertEquals("ABCD", Files.readString(copied.destinationPath()));
+        assertEquals(List.of(), fileActions.trashedContents());
+    }
+
+    @Test
+    @DisplayName("다른 드라이브의 사본 쪽 내용만 바뀌고 크기와 수정 시각이 그대로여도 둘 다 남긴다")
+    void shouldKeepBothWhenCopyChangedWithSameSizeAndTime() throws Exception {
+        RouteRecord copied = copyToOtherDrive("ABCD");
+        editKeepingTime(copied.destinationPath(), "WXYZ");
+
+        RouteRecord settled = keeper.settle(copied);
+
+        assertEquals(RouteState.ORIGINAL_LEFT, settled.state());
+        assertEquals("ABCD", Files.readString(copied.sourcePath()));
+        assertEquals("WXYZ", Files.readString(copied.destinationPath()));
+        assertEquals(List.of(), fileActions.trashedContents());
+    }
+
+    @Test
     @DisplayName("같은 내용이 이미 있던 경우, 되돌려도 먼저 있던 파일은 지우지 않는다")
     void shouldKeepPreexistingFileOnUndo() throws Exception {
         RouteRecord duplicate = downloadAgain();
@@ -264,6 +293,20 @@ class OriginalKeeperTest {
 
         assertEquals("똑같은 내용", Files.readString(duplicate.destinationPath()));
         assertEquals("똑같은 내용", Files.readString(undone.sourcePath()));
+    }
+
+    /** 드라이브가 하나뿐인 PC에서도 확인할 수 있도록, 다른 드라이브로 복사한 것과 같은 상태를 만든다. */
+    private RouteRecord copyToOtherDrive(String content) throws IOException {
+        Path source = Files.writeString(tempDirectory.resolve("보관함.bin"), content);
+        Path copy = Files.copy(source, tempDirectory.resolve("다른 드라이브의 보관함.bin"), StandardCopyOption.COPY_ATTRIBUTES);
+        return RouteRecord.routed(source, new TransferResult(copy, TransferMethod.COPY), "보관", "", null, Instant.now());
+    }
+
+    /** 수정 시각을 되돌려 놓는 프로그램처럼 저장한다. */
+    private static void editKeepingTime(Path file, String content) throws IOException {
+        FileTime time = Files.getLastModifiedTime(file);
+        Files.writeString(file, content);
+        Files.setLastModifiedTime(file, time);
     }
 
     /** 정리된 폴더에 이미 있는 것과 똑같은 파일을 한 번 더 받는다. */
